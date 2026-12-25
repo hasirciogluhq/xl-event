@@ -1,0 +1,3 @@
+// xl-event: typed events with any number of listeners.
+export { Event } from "event"
+export { Emitter } from "emitter"

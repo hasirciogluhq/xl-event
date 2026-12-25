@@ -1,0 +1,29 @@
+// The examples of README.md; test/demo.out holds what this prints.
+from "std" import println
+from "../index" import Emitter, Event
+
+struct Resize {
+    width: i32
+    height: i32
+}
+
+fn redraw(size: *Resize) { println("redraw at {}x{}", size.width, size.height) }
+
+@entry fn main() -> i32 {
+    local resized = Event<Resize>()
+    local id = resized.on(redraw)
+    resized.once(|size: *Resize| { println("first resize") })
+    resized.emit(&Resize { width: 80, height: 24 })
+    resized.emit(&Resize { width: 120, height: 40 })
+    resized.off(id)
+    println("{} listeners", resized.length())
+
+    local keys = Emitter<i32>()
+    local pressed = 0
+    keys.on("up", |times: *i32| { pressed += *times })
+    local times = 3
+    keys.emit("up", &times)
+    keys.emit("down", &times)
+    println("up {} times", pressed)
+    return 0
+}

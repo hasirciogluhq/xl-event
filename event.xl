@@ -1,0 +1,115 @@
+// One event and the functions that listen to it.
+from "std" import Vec, allocate, free
+
+/// A listener, its type erased: closures of different types stand in one list.
+struct Listener<T> {
+    id: u64                         // 0 once it is removed
+    once: bool
+    held: *void                     // the closure, on the heap
+    call: fn(*void, *T)
+    release: fn(*void)
+}
+
+fn callHeld<F, T>(held: *void, value: *T) {
+    local f = held as *F
+    (*f)(value)
+}
+
+fn releaseHeld<F>(held: *void) {
+    __builtin_drop(held as *F)
+    free(held)
+}
+
+/// Something that happens and carries a `T`. Listeners are called in the order they were added, by the thread that emits, before
+/// `emit` returns. They may add and remove listeners, themselves too, and emit again. It has no lock.
+export class Event<T> {
+    listeners: Vec<Listener<T>>
+    lastId: u64
+    count: usize                    // of those that are not removed
+    depth: i32                      // how many `emit` calls are running; the list does not shrink meanwhile
+
+    fn init(self) {
+        self.listeners = Vec<Listener<T>>()
+        self.lastId = 0
+        self.count = 0
+        self.depth = 0
+    }
+
+    fn drop(self) {
+        for l in self.listeners { l.release(l.held) }
+    }
+
+    /// Calls `f`, a function or closure that takes a `*T`, on every `emit`. The id is for `off`.
+    fn on<F>(self, f: F) -> u64 {
+        return self.add(f, false)
+    }
+
+    /// `on` for the next `emit` only.
+    fn once<F>(self, f: F) -> u64 {
+        return self.add(f, true)
+    }
+
+    /// Removes a listener and says whether it was there. It is not called any more, not even by an `emit` that is running.
+    fn off(self, id: u64) -> bool {
+        if id == 0 { return false }
+        for l in self.listeners {
+            if l.id == id {
+                self.retire(l)
+                self.tidy()
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Removes every listener.
+    fn clear(self) {
+        for l in self.listeners { if l.id != 0 { self.retire(l) } }
+        self.tidy()
+    }
+
+    /// Calls the listeners with `value` and says how many there were. One that is added meanwhile waits for the next `emit`.
+    fn emit(self, value: *T) -> usize {
+        local called: usize = 0
+        self.depth++
+        for i in 0..self.listeners.length() {
+            local l = *self.listeners.get(i)            // a copy: a listener that adds another may move the list
+            if l.id == 0 { continue }
+            if l.once { self.retire(self.listeners.get(i)) }
+            l.call(l.held, value)
+            called++
+        }
+        self.depth--
+        self.tidy()
+        return called
+    }
+
+    /// How many listeners there are.
+    fn length(self) -> usize { return self.count }
+
+    fn add<F>(self, f: F, once: bool) -> u64 {
+        self.lastId++
+        local held = allocate(sizeOf(F) > 0 ? sizeOf(F) : 1, alignOf(F))
+        __builtin_write(held as *F, f)
+        local call = callHeld<F, T>
+        local release = releaseHeld<F>
+        self.listeners.push(Listener<T> { id: self.lastId, once: once, held: held, call: call, release: release })
+        self.count++
+        return self.lastId
+    }
+
+    fn retire(self, l: *Listener<T>) {
+        l.id = 0
+        self.count--
+    }
+
+    /// Frees the removed listeners, unless one of them may be running.
+    fn tidy(self) {
+        if self.depth > 0 || self.count == self.listeners.length() { return }
+        local kept = Vec<Listener<T>>()
+        for l in self.listeners {
+            if l.id != 0 { kept.push(*l) } else { l.release(l.held) }
+        }
+        self.listeners = kept
+    }
+}
