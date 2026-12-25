@@ -1,6 +1,6 @@
 // The examples of README.md; test/demo.out holds what this prints.
 from "std" import println
-from "../index" import Emitter, Event
+from "../src/index" import Emitter, Event
 
 struct Resize {
     width: i32

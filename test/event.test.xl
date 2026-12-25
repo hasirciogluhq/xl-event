@@ -1,6 +1,6 @@
 // Unit tests: order, removal, changes while an event is emitted, names.
 from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectTrue, expectFalse
-from "../index" import Event, Emitter
+from "../src/index" import Event, Emitter
 
 global log: i64 = 0
 
