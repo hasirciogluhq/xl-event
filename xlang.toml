@@ -1,0 +1,5 @@
+[package]
+name = "xl-event"
+description = "Typed events with any number of listeners"
+
+[dependencies]

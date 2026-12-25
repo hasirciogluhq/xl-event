@@ -1,0 +1,155 @@
+// Unit tests: order, removal, changes while an event is emitted, names.
+from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectTrue, expectFalse
+from "../index" import Event, Emitter
+
+global log: i64 = 0
+
+/// Writes one digit to the log.
+fn note(digit: i64) { log = log * 10 + digit }
+
+fn one(value: *i32) { note(1) }
+fn two(value: *i32) { note(2) }
+
+fn ordering(t: *T) {
+    log = 0
+    local value = 5
+    local event = Event<i32>()
+    expectEq(t, event.emit(&value) as i64, 0)
+    event.on(two)
+    event.on(one)
+    event.on(two)
+    expectEq(t, event.emit(&value) as i64, 3)
+    expectEq(t, log, 212)
+}
+
+fn closures(t: *T) {
+    local value = 5
+    local sum = 0
+    local factor = 10
+    local event = Event<i32>()
+    event.on(|x: *i32| { sum += *x })
+    event.on(move |x: *i32| { *x *= factor })
+    factor = 0
+    event.emit(&value)
+    expectEq(t, sum, 5)
+    expectEq(t, value, 50)
+    event.emit(&value)
+    expectEq(t, sum, 55)
+}
+
+fn removing(t: *T) {
+    log = 0
+    local value = 0
+    local event = Event<i32>()
+    local first = event.on(one)
+    local second = event.on(two)
+    expectTrue(t, event.off(first))
+    expectFalse(t, event.off(first))
+    expectFalse(t, event.off(0))
+    expectFalse(t, event.off(99))
+    event.emit(&value)
+    expectEq(t, log, 2)
+    event.clear()
+    expectEq(t, event.length() as i64, 0)
+    expectFalse(t, event.off(second))
+    expectEq(t, event.emit(&value) as i64, 0)
+}
+
+fn onlyOnce(t: *T) {
+    log = 0
+    local value = 0
+    local event = Event<i32>()
+    event.once(one)
+    event.on(two)
+    local cancelled = event.once(one)
+    expectTrue(t, event.off(cancelled))
+    event.emit(&value)
+    event.emit(&value)
+    expectEq(t, log, 122)
+    expectEq(t, event.length() as i64, 1)
+}
+
+/// A listener that removes itself and the one after it.
+fn removingMeanwhile(t: *T) {
+    log = 0
+    local value = 0
+    local event = Event<i32>()
+    local self_: u64 = 0
+    local next: u64 = 0
+    self_ = event.on(|x: *i32| {
+        note(3)
+        event.off(self_)
+        event.off(next)
+    })
+    next = event.on(one)
+    event.on(two)
+    expectEq(t, event.emit(&value) as i64, 2)
+    event.emit(&value)
+    expectEq(t, log, 322)
+}
+
+/// A new listener waits for the next emit, however many there are.
+fn addingMeanwhile(t: *T) {
+    log = 0
+    local value = 0
+    local event = Event<i32>()
+    event.once(|x: *i32| { for i in 0..100 { event.on(one) } })
+    expectEq(t, event.emit(&value) as i64, 1)
+    expectEq(t, log, 0)
+    expectEq(t, event.emit(&value) as i64, 100)
+}
+
+fn nested(t: *T) {
+    log = 0
+    local value = 3
+    local event = Event<i32>()
+    event.once(two)
+    event.on(|x: *i32| {
+        note(*x as i64)
+        *x -= 1
+        if *x > 0 { event.emit(x) }
+    })
+    event.on(one)
+    event.emit(&value)
+    expectEq(t, log, 2321111)
+}
+
+class Message {
+    text: String
+    fn init(self, text: str) { self.text = String(text) }
+}
+
+fn length(m: *Message) { note(m.text.length() as i64) }
+
+fn names(t: *T) {
+    log = 0
+    local emitter = Emitter<Message>()
+    local hello = Message("hello")
+    expectEq(t, emitter.emit("greet", &hello) as i64, 0)
+    local id = emitter.on("greet", length)
+    emitter.once("greet", |m: *Message| { note(7) })
+    emitter.on("leave", length)
+    expectEq(t, emitter.emit("greet", &hello) as i64, 2)
+    expectEq(t, emitter.length("greet") as i64, 1)
+    expectFalse(t, emitter.off("none", id))
+    expectTrue(t, emitter.off("greet", id))
+    expectEq(t, emitter.emit("greet", &hello) as i64, 0)
+    expectEq(t, emitter.emit("leave", &hello) as i64, 1)
+    emitter.clear("leave")
+    expectEq(t, emitter.length("leave") as i64, 0)
+    expectEq(t, log, 575)
+}
+
+@entry fn main() -> i32 {
+    local s = Suite { }
+    suiteInit(&s)
+    test(&s, "order", ordering)
+    test(&s, "closures", closures)
+    test(&s, "removing", removing)
+    test(&s, "once", onlyOnce)
+    test(&s, "removing while emitting", removingMeanwhile)
+    test(&s, "adding while emitting", addingMeanwhile)
+    test(&s, "emitting while emitting", nested)
+    test(&s, "names", names)
+    return suiteRun(&s)
+}

@@ -1,0 +1,65 @@
+// Events told apart by name, for names that are only known at run time.
+from "std" import HashMap, String
+from "event" import Event
+
+/// Every event of an emitter carries a `T`. When the events are known in advance, one `Event` for each is simpler and typed on its own.
+export class Emitter<T> {
+    events: HashMap<String, *Event<T>>
+
+    fn init(self) {
+        self.events = HashMap<String, *Event<T>>()
+    }
+
+    fn drop(self) {
+        for entry in self.events.iter() { delete *entry.1 }
+    }
+
+    /// Calls `f`, a function or closure that takes a `*T`, whenever `name` is emitted. The id is for `off`, with the same name.
+    fn on<F>(self, name: str, f: F) -> u64 {
+        return self.event(name).on(f)
+    }
+
+    /// `on` for the next time only.
+    fn once<F>(self, name: str, f: F) -> u64 {
+        return self.event(name).once(f)
+    }
+
+    /// Removes a listener of `name` and says whether it was there.
+    fn off(self, name: str, id: u64) -> bool {
+        local event = self.find(name)
+        return event != nil && event.off(id)
+    }
+
+    /// Removes every listener of `name`.
+    fn clear(self, name: str) {
+        local event = self.find(name)
+        if event != nil { event.clear() }
+    }
+
+    /// Calls the listeners of `name` with `value` and says how many there were.
+    fn emit(self, name: str, value: *T) -> usize {
+        local event = self.find(name)
+        return event != nil ? event.emit(value) : 0
+    }
+
+    /// How many listeners `name` has.
+    fn length(self, name: str) -> usize {
+        local event = self.find(name)
+        return event != nil ? event.length() : 0
+    }
+
+    /// The event called `name`, made if it is new. It lives as long as the emitter.
+    fn event(self, name: str) -> *Event<T> {
+        local event = self.find(name)
+        if event == nil {
+            event = new Event<T>()
+            self.events.put(String(name), event)
+        }
+        return event
+    }
+
+    fn find(self, name: str) -> *Event<T> {
+        local found = self.events.get(String(name))
+        return found.isSome() ? *found.unwrap() : nil
+    }
+}
